@@ -1,10 +1,13 @@
 """
 Core browser automation functionality.
-This module provides the main browser automation class that integrates all functionality.
+Enhanced with modular architecture and animation capabilities.
 """
 import asyncio
+import base64
+import io
 import logging
 import os
+import time
 import traceback
 from typing import Dict, List, Tuple, Optional, Any
 
@@ -13,20 +16,30 @@ from patchright.async_api import async_playwright, Browser, Page
 
 from browser_api.models.dom_models import DOMState, DOMElementNode
 from browser_api.models.result_models import BrowserActionResult
+from browser_api.core.animation import BrowserAnimator
+from browser_api.core.file_handler import BrowserFileHandler
 
 class BrowserAutomation:
+    """Enhanced browser automation with modular architecture."""
+    
     def __init__(self):
-        self.router = APIRouter()
-        self.browser: Browser = None
-        self.pages: List[Page] = []
-        self.current_page_index: int = 0
-        self.current_frame = None
-        self.logger = logging.getLogger("browser_automation")
-        self.include_attributes = ["id", "href", "src", "alt", "aria-label", "placeholder", "name", "role", "title", "value"]
-        self.screenshot_dir = os.path.join(os.getcwd(), "screenshots")
+        self.playwright = None
+        self.browser = None
+        self.context = None
+        self.pages = []
+        self.current_page_index = 0
+        self.logger = logging.getLogger(__name__)
+        self.screenshot_dir = "/tmp/screenshots"
+        
+        # Create screenshot directory
         os.makedirs(self.screenshot_dir, exist_ok=True)
         
+        # Initialize modular components
+        self.animator = BrowserAnimator(self.logger, self.screenshot_dir)
+        self.file_handler = BrowserFileHandler(self.logger)
+        
         # Register routes
+        self.router = APIRouter()
         self.router.on_startup.append(self.startup)
         self.router.on_shutdown.append(self.shutdown)
         
@@ -52,57 +65,95 @@ class BrowserAutomation:
             print("✅ Patchright started, launching browser...")
             
             # Use non-headless mode for VNC visibility with slower timeouts
-            cdp_port = os.getenv('CHROME_DEBUGGING_PORT', '9222')
+            cdp_port = os.getenv('CHROME_DEBUGGING_PORT', '9221')
             print(f"🔧 Configuring Chrome with CDP on port {cdp_port}")
             launch_options = {
                 "headless": False,
-                "timeout": 120000,  # Increase timeout to 2 minutes
+                "timeout": 120000,
                 "args": [
+                    # Container/security flags
                     "--no-sandbox",
+                    "--test-type",  # Required for CDP functionality
+                    "--disable-setuid-sandbox",
                     "--disable-dev-shm-usage",
                     "--disable-gpu",
-                    "--disable-web-security",
-                    "--disable-features=VizDisplayCompositor",
-                    f"--remote-debugging-port={cdp_port}",  # Enable CDP on port 9222
-                    "--remote-debugging-address=0.0.0.0",  # Allow external connections
-                    f"--display={os.getenv('DISPLAY', ':99')}",  # Use environment variable for display
-                    "--disable-infobars",  # Suppress info bars including sandbox warning
-                    "--disable-logging",  # Suppress logging messages
-                    "--silent",  # Suppress warnings
-                    "--no-default-browser-check",  # Suppress default browser check
-                    "--disable-default-apps",  # Prevent default app warnings
-                    "--disable-background-timer-throttling",  # Performance flags
+                    "--use-gl=swiftshader",
+                    
+                    # Display configuration
+                    f"--display={os.getenv('DISPLAY', ':99')}",
+                    "--window-size=1920,1080",
+                    "--disable-dbus",
+                    
+                    # CDP configuration
+                    f"--remote-debugging-port={cdp_port}",
+                    "--remote-debugging-address=0.0.0.0",
+                    "--user-data-dir=/tmp/browser-automation-profile",
+                    
+                    # Anti-detection flags (match CDP proxy)
+                    "--disable-features=TranslateUI,VizDisplayCompositor,AutomationControlled,PasswordManager,FormControls",
+                    "--disable-infobars",
+                    "--disable-notifications",
+                    "--disable-translate",
+                    "--disable-extensions",
+                    "--disable-default-apps",
+                    "--disable-plugins-discovery",
+                    "--disable-component-extensions-with-background-pages",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    
+                    # Performance optimizations
+                    "--disable-background-timer-throttling",
                     "--disable-renderer-backgrounding",
                     "--disable-backgrounding-occluded-windows",
-                    "--disable-ipc-flooding-protection"
+                    "--disable-background-networking",
+                    "--disable-ipc-flooding-protection",
+                    
+                    # Session management
+                    "--disable-save-password-bubble",
+                    "--disable-session-crashed-bubble",
+                    "--password-store=basic",
+                    "--use-mock-keychain",
+                    
+                    # Error reporting
+                    "--disable-breakpad",
+                    "--disable-logging",
+                    "--metrics-recording-only",
                 ]
             }
             
             try:
+                # First attempt: visible browser
                 self.browser = await playwright.chromium.launch(**launch_options)
-                print("✅ Browser launched successfully")
+                print("✅ Browser launched successfully in visible mode")
                 print(f"🌐 CDP should be available at: http://localhost:{cdp_port}")
             except Exception as browser_error:
-                print(f"❌ Failed to launch browser: {browser_error}")
-                # Try with minimal options (headless fallback)
-                print("🔄 Retrying with headless mode...")
-                launch_options = {
-                    "headless": True,
-                    "timeout": 90000,
+                print(f"❌ Failed to launch visible browser: {browser_error}")
+                print("🔄 Retrying with simplified visible options...")
+                
+                # Second attempt: simplified visible options
+                simplified_options = {
+                    "headless": False,  # Keep visible!
+                    "timeout": 120000,
                     "args": [
-                        "--no-sandbox", 
+                        "--no-sandbox",
                         "--disable-dev-shm-usage",
-                        f"--remote-debugging-port={cdp_port}",  # Still enable CDP in headless mode
+                        f"--display={os.getenv('DISPLAY', ':99')}",
+                        "--window-size=1920,1080",
+                        f"--remote-debugging-port={cdp_port}",
                         "--remote-debugging-address=0.0.0.0",
-                        "--disable-infobars",  # Suppress info bars including sandbox warning
-                        "--disable-logging",  # Suppress logging messages
-                        "--silent",  # Suppress warnings
-                        "--no-default-browser-check",  # Suppress default browser check
-                        "--disable-default-apps"  # Prevent default app warnings
+                        "--disable-infobars",
+                        "--no-default-browser-check",
+                        "--disable-extensions"
                     ]
                 }
-                self.browser = await playwright.chromium.launch(**launch_options)
-                print("✅ Browser launched in headless mode")
+                
+                try:
+                    self.browser = await playwright.chromium.launch(**simplified_options)
+                    print("✅ Browser launched with simplified visible options")
+                except Exception as second_error:
+                    print(f"❌ Second attempt failed: {second_error}")
+                    print("⚠️ Browser startup failed - API will not work")
+                    raise second_error
 
             try:
                 # Check if browser already has pages
@@ -225,3 +276,162 @@ class BrowserAutomation:
                 result.viewport_height = metadata.get("viewport_height")
                 
         return result
+
+    # Animation Methods
+    async def create_browsing_animation(self, actions: List[Dict], output_path: str = None, 
+                                      fps: int = 2, duration_per_action: float = 1.0) -> BrowserActionResult:
+        """Create animated GIF of browsing sequence."""
+        try:
+            page = await self.get_current_page()
+            result = await self.animator.create_browsing_animation(
+                page, actions, output_path, fps, duration_per_action
+            )
+            
+            if result["success"]:
+                return self.build_action_result(
+                    success=True,
+                    message=result["message"],
+                    dom_state=None,
+                    screenshot_base64="",
+                    elements="",
+                    metadata={
+                        "animation_path": result["animation_path"],
+                        "frame_count": result["frame_count"],
+                        "action_descriptions": result["action_descriptions"]
+                    },
+                    content={"animation_file": result["animation_path"]}
+                )
+            else:
+                return self.build_action_result(
+                    success=False,
+                    message="Animation creation failed",
+                    dom_state=None,
+                    screenshot_base64="",
+                    elements="",
+                    metadata={},
+                    error=result["error"]
+                )
+                
+        except Exception as e:
+            return self.build_action_result(
+                success=False,
+                message="Animation creation failed",
+                dom_state=None,
+                screenshot_base64="",
+                elements="",
+                metadata={},
+                error=str(e)
+            )
+    
+    async def start_recording(self, output_path: str = None) -> BrowserActionResult:
+        """Start screen recording."""
+        result = await self.animator.start_screen_recording(output_path)
+        
+        return self.build_action_result(
+            success=result["success"],
+            message="Recording started" if result["success"] else "Recording failed",
+            dom_state=None,
+            screenshot_base64="",
+            elements="",
+            metadata={"recording_path": result.get("recording_path")},
+            error=result.get("error")
+        )
+    
+    async def stop_recording(self) -> BrowserActionResult:
+        """Stop screen recording."""
+        result = await self.animator.stop_screen_recording()
+        
+        return self.build_action_result(
+            success=result["success"],
+            message="Recording stopped" if result["success"] else "Recording failed",
+            dom_state=None,
+            screenshot_base64="",
+            elements="",
+            metadata={"recording_path": result.get("recording_path")},
+            error=result.get("error")
+        )
+    
+    # File Upload Methods
+    async def upload_file(self, selector: str, file_path: str, 
+                         page_index: int = None) -> BrowserActionResult:
+        """Upload file via file input."""
+        try:
+            page = self.pages[page_index] if page_index is not None else await self.get_current_page()
+            result = await self.file_handler.upload_file(page, selector, file_path)
+            
+            if result["success"]:
+                dom_state, screenshot, elements, metadata = await self.get_updated_browser_state("file_upload")
+                
+                return self.build_action_result(
+                    success=True,
+                    message=result["message"],
+                    dom_state=dom_state,
+                    screenshot_base64=screenshot,
+                    elements=elements,
+                    metadata=metadata,
+                    content={"uploaded_file": file_path, "selector": selector}
+                )
+            else:
+                return self.build_action_result(
+                    success=False,
+                    message="File upload failed",
+                    dom_state=None,
+                    screenshot_base64="",
+                    elements="",
+                    metadata={},
+                    error=result["error"]
+                )
+                
+        except Exception as e:
+            return self.build_action_result(
+                success=False,
+                message="File upload failed",
+                dom_state=None,
+                screenshot_base64="",
+                elements="",
+                metadata={},
+                error=str(e)
+            )
+    
+    async def upload_file_from_content(self, selector: str, content: bytes, 
+                                     filename: str, page_index: int = None) -> BrowserActionResult:
+        """Upload file from content bytes."""
+        try:
+            page = self.pages[page_index] if page_index is not None else await self.get_current_page()
+            result = await self.file_handler.upload_file_from_content(
+                page, selector, content, filename
+            )
+            
+            if result["success"]:
+                dom_state, screenshot, elements, metadata = await self.get_updated_browser_state("file_upload")
+                
+                return self.build_action_result(
+                    success=True,
+                    message=result["message"],
+                    dom_state=dom_state,
+                    screenshot_base64=screenshot,
+                    elements=elements,
+                    metadata=metadata,
+                    content={"filename": filename, "selector": selector}
+                )
+            else:
+                return self.build_action_result(
+                    success=False,
+                    message="File upload failed",
+                    dom_state=None,
+                    screenshot_base64="",
+                    elements="",
+                    metadata={},
+                    error=result["error"]
+                )
+                
+        except Exception as e:
+            return self.build_action_result(
+                success=False,
+                message="File upload failed",
+                dom_state=None,
+                screenshot_base64="",
+                elements="",
+                metadata={},
+                error=str(e)
+            )

@@ -185,3 +185,244 @@ class ContentActions:
                 {},
                 error=str(e)
             )
+
+    @staticmethod
+    async def get_page_content(browser_instance, action: NoParamsAction = Body(...)):
+        """Get comprehensive page content in multiple formats (HTML, text, markdown, structured data, etc.)"""
+        try:
+            page = await browser_instance.get_current_page()
+            
+            # Get various content formats
+            content_data = {}
+            
+            try:
+                # Get raw HTML
+                html_content = await page.content()
+                content_data["html"] = html_content
+                
+                # Get text content
+                text_content = await page.evaluate("() => document.body.innerText")
+                content_data["text"] = text_content
+                
+                # Get page title and URL
+                content_data["title"] = await page.title()
+                content_data["url"] = page.url
+                
+                # Get meta data
+                meta_data = await page.evaluate("""
+                () => {
+                    const metas = Array.from(document.getElementsByTagName('meta'));
+                    const metaData = {};
+                    metas.forEach(meta => {
+                        const name = meta.getAttribute('name') || meta.getAttribute('property') || meta.getAttribute('http-equiv');
+                        const content = meta.getAttribute('content');
+                        if (name && content) {
+                            metaData[name] = content;
+                        }
+                    });
+                    return metaData;
+                }
+                """)
+                content_data["metadata"] = meta_data
+                
+                # Get structured data (JSON-LD, microdata)
+                structured_data = await page.evaluate("""
+                () => {
+                    const scripts = Array.from(document.querySelectorAll('script[type="application/ld+json"]'));
+                    return scripts.map(script => {
+                        try {
+                            return JSON.parse(script.textContent);
+                        } catch (e) {
+                            return null;
+                        }
+                    }).filter(data => data !== null);
+                }
+                """)
+                content_data["structured_data"] = structured_data
+                
+                success = True
+                message = "Retrieved comprehensive page content"
+                error = ""
+                
+            except Exception as content_error:
+                print(f"Error getting page content: {content_error}")
+                success = False
+                message = "Failed to get page content"
+                error = str(content_error)
+                content_data = {}
+            
+            # Get updated state
+            dom_state, screenshot, elements, metadata = await DOMHandler.get_updated_browser_state(page, "get_page_content")
+            
+            return browser_instance.build_action_result(
+                success,
+                message,
+                dom_state,
+                screenshot,
+                elements,
+                metadata,
+                error=error,
+                content=content_data
+            )
+            
+        except Exception as e:
+            print(f"Unexpected error in get_page_content: {e}")
+            return browser_instance.build_action_result(
+                False,
+                str(e),
+                None,
+                "",
+                "",
+                {},
+                error=str(e)
+            )
+
+    @staticmethod
+    async def get_page_html(browser_instance, action: NoParamsAction = Body(...)):
+        """Get raw HTML content of the current page"""
+        try:
+            page = await browser_instance.get_current_page()
+            
+            try:
+                html_content = await page.content()
+                success = True
+                message = "Retrieved page HTML"
+                error = ""
+            except Exception as html_error:
+                print(f"Error getting page HTML: {html_error}")
+                success = False
+                message = "Failed to get page HTML"
+                error = str(html_error)
+                html_content = ""
+            
+            # Get updated state
+            dom_state, screenshot, elements, metadata = await DOMHandler.get_updated_browser_state(page, "get_page_html")
+            
+            return browser_instance.build_action_result(
+                success,
+                message,
+                dom_state,
+                screenshot,
+                elements,
+                metadata,
+                error=error,
+                content=html_content
+            )
+            
+        except Exception as e:
+            print(f"Unexpected error in get_page_html: {e}")
+            return browser_instance.build_action_result(
+                False,
+                str(e),
+                None,
+                "",
+                "",
+                {},
+                error=str(e)
+            )
+
+    @staticmethod
+    async def extract_structured_data(browser_instance, action: NoParamsAction = Body(...)):
+        """Extract structured data (JSON-LD, microdata, meta tags) from the current page"""
+        try:
+            page = await browser_instance.get_current_page()
+            
+            try:
+                structured_data = await page.evaluate("""
+                () => {
+                    const data = {
+                        jsonLD: [],
+                        microdata: [],
+                        openGraph: {},
+                        twitter: {},
+                        schema: []
+                    };
+                    
+                    // Extract JSON-LD
+                    const jsonLDScripts = document.querySelectorAll('script[type="application/ld+json"]');
+                    jsonLDScripts.forEach(script => {
+                        try {
+                            data.jsonLD.push(JSON.parse(script.textContent));
+                        } catch (e) {}
+                    });
+                    
+                    // Extract Open Graph data
+                    const ogMetas = document.querySelectorAll('meta[property^="og:"]');
+                    ogMetas.forEach(meta => {
+                        const property = meta.getAttribute('property');
+                        const content = meta.getAttribute('content');
+                        if (property && content) {
+                            data.openGraph[property] = content;
+                        }
+                    });
+                    
+                    // Extract Twitter Card data
+                    const twitterMetas = document.querySelectorAll('meta[name^="twitter:"]');
+                    twitterMetas.forEach(meta => {
+                        const name = meta.getAttribute('name');
+                        const content = meta.getAttribute('content');
+                        if (name && content) {
+                            data.twitter[name] = content;
+                        }
+                    });
+                    
+                    // Extract microdata
+                    const microdataElements = document.querySelectorAll('[itemtype]');
+                    microdataElements.forEach(element => {
+                        const itemData = {
+                            type: element.getAttribute('itemtype'),
+                            properties: {}
+                        };
+                        
+                        const propElements = element.querySelectorAll('[itemprop]');
+                        propElements.forEach(prop => {
+                            const propName = prop.getAttribute('itemprop');
+                            const propValue = prop.getAttribute('content') || prop.textContent;
+                            if (propName && propValue) {
+                                itemData.properties[propName] = propValue;
+                            }
+                        });
+                        
+                        data.microdata.push(itemData);
+                    });
+                    
+                    return data;
+                }
+                """)
+                
+                success = True
+                message = "Extracted structured data from page"
+                error = ""
+                
+            except Exception as data_error:
+                print(f"Error extracting structured data: {data_error}")
+                success = False
+                message = "Failed to extract structured data"
+                error = str(data_error)
+                structured_data = {}
+            
+            # Get updated state
+            dom_state, screenshot, elements, metadata = await DOMHandler.get_updated_browser_state(page, "extract_structured_data")
+            
+            return browser_instance.build_action_result(
+                success,
+                message,
+                dom_state,
+                screenshot,
+                elements,
+                metadata,
+                error=error,
+                content=structured_data
+            )
+            
+        except Exception as e:
+            print(f"Unexpected error in extract_structured_data: {e}")
+            return browser_instance.build_action_result(
+                False,
+                str(e),
+                None,
+                "",
+                "",
+                {},
+                error=str(e)
+            )

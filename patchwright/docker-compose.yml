@@ -17,7 +17,6 @@ services:
       - "9223:9223"   # Chrome DevTools Protocol (CDP) - forwarded
       - "9221:9221"   # Chrome DevTools Protocol (CDP) - direct standalone
       - "8000:8000"   # Browser API (browser_api/main.py)
-      - "8080:8080"   # CDP API (server.py)
     environment:
       - DISPLAY=:99
       - VNC_PORT=5901
@@ -25,7 +24,6 @@ services:
       - CDP_PORT=9223
       - CDP_STANDALONE_PORT=9221
       - API_PORT=8000
-      - CDP_API_PORT=8080
       - PATCHRIGHT_HEADLESS=true
     volumes:
       - ./workspace:/workspace

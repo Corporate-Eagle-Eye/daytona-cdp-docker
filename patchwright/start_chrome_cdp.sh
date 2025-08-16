@@ -37,14 +37,17 @@ export DISPLAY=:99
 # Wait for X server to be ready with proper timeout
 echo "Waiting for X server..."
 X_READY=false
-for attempt in {1..60}; do
-    if xset q &>/dev/null; then
-        echo "X server is ready"
+for attempt in {1..30}; do
+    # Try multiple ways to detect X server
+    if xset q &>/dev/null || \
+       DISPLAY=:99 xdpyinfo &>/dev/null || \
+       [ -S /tmp/.X11-unix/X99 ]; then
+        echo "X server is ready (attempt $attempt)"
         X_READY=true
         break
     fi
-    echo "Waiting for X server to start... (attempt $attempt/60)"
-    sleep 1
+    echo "Waiting for X server to start... (attempt $attempt/30)"
+    sleep 2
 done
 
 # Check if X server is ready, if not, try some diagnostics
@@ -219,3 +222,4 @@ while true; do
     # Check every 10 seconds
     sleep 10
 done
+

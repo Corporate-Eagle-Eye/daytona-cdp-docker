@@ -3,7 +3,7 @@ Action model definitions for browser automation.
 These models represent the different actions that can be performed in the browser.
 """
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Dict, List, Optional
 
 class Position(BaseModel):
     x: int = Field(..., description="X coordinate position")
@@ -108,3 +108,19 @@ class SelectDropdownOptionAction(BaseModel):
 class DoneAction(BaseModel):
     success: bool = Field(True, description="Whether the task completed successfully")
     text: str = Field("", description="Additional completion message or result")
+    
+class AnimationAction(BaseModel):
+    actions: List[Dict] = Field(..., description="List of browser actions to animate")
+    output_path: Optional[str] = Field(None, description="Output path for animation file")
+    fps: Optional[int] = Field(2, description="Frames per second for animation")
+    duration_per_action: Optional[float] = Field(1.0, description="Duration per action in seconds")
+
+class FileUploadAction(BaseModel):
+    selector: str = Field(..., description="CSS selector for file input element")
+    file_data: str = Field(..., description="Base64 encoded file data")
+    filename: str = Field(..., description="Original filename")
+    mime_type: Optional[str] = Field(None, description="MIME type of the file")
+
+class ScreenRecordingAction(BaseModel):
+    duration: Optional[int] = Field(10, description="Recording duration in seconds")
+    output_path: Optional[str] = Field(None, description="Output path for recording")

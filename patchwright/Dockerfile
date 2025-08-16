@@ -12,6 +12,7 @@ LABEL org.opencontainers.image.description="Patchright browser automation with C
 # Prevent interactive prompts
 ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=UTC
+ENV ENABLE_STATE_MANAGEMENT=true
 
 # Service ports
 ENV DISPLAY=:99
@@ -21,7 +22,6 @@ ENV NOVNC_PORT=6080
 ENV CDP_PORT=9223
 ENV CDP_STANDALONE_PORT=9221
 ENV API_PORT=8000
-ENV CDP_API_PORT=8080
 
 RUN mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 
@@ -153,7 +153,7 @@ RUN chown -R patchright:patchright /app
 WORKDIR /workspace
 
 # Expose ports (including standalone CDP port 9221)
-EXPOSE $VNC_PORT $NOVNC_PORT $CDP_PORT $CDP_STANDALONE_PORT $API_PORT $CDP_API_PORT
+EXPOSE $VNC_PORT $NOVNC_PORT $CDP_PORT $CDP_STANDALONE_PORT $API_PORT
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

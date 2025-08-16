@@ -8,7 +8,14 @@ import random
 from datetime import datetime
 import io
 from PIL import Image
-import pytesseract
+
+# Optional dependency for OCR
+try:
+    import pytesseract
+    PYTESSERACT_AVAILABLE = True
+except ImportError:
+    PYTESSERACT_AVAILABLE = False
+    pytesseract = None
 
 class ScreenshotUtils:
     """Utilities for working with screenshots"""
@@ -42,6 +49,10 @@ class ScreenshotUtils:
     @staticmethod
     def extract_text_from_image(screenshot_base64: str) -> str:
         """Extract text from a screenshot using OCR"""
+        if not PYTESSERACT_AVAILABLE:
+            print("Warning: pytesseract not available, OCR text extraction disabled")
+            return ""
+            
         try:
             # Decode base64 image
             image_data = base64.b64decode(screenshot_base64)

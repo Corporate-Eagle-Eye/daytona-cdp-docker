@@ -2,54 +2,26 @@
 Main entry point for the browser API.
 This module integrates all the functionality into a single FastAPI application.
 """
+
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-
 from browser_api.core.browser_automation import BrowserAutomation
-from browser_api.actions.navigation import NavigationActions
-from browser_api.actions.interaction import InteractionActions
-from browser_api.actions.tab_management import TabManagementActions
-from browser_api.actions.content import ContentActions
-from browser_api.actions.scroll import ScrollActions
-from browser_api.actions.cookies import CookieStorageActions
-from browser_api.actions.dialog import DialogActions
-from browser_api.actions.frame import FrameActions
-from browser_api.actions.network import NetworkActions
-from browser_api.actions.drag_drop import DragDropActions
-from browser_api.actions.human_intervention import HumanInterventionActions
-from browser_api.models.action_models import (
-    GoToUrlAction,
-    SearchGoogleAction,
-    ClickElementAction,
-    ClickCoordinatesAction,
-    InputTextAction,
-    SendKeysAction,
-    SwitchTabAction,
-    OpenTabAction,
-    CloseTabAction,
-    ScrollAction,
-    NoParamsAction,
-    DragDropAction,
-    SwitchToFrameAction,
-    SetNetworkConditionsAction,
-    ScrollToTextAction,
-    SetCookieAction,
-    WaitAction,
-    ExtractContentAction,
-    PDFOptionsAction,
-    GetDropdownOptionsAction,
-    SelectDropdownOptionAction
-)
-from browser_api.models.intervention_models import (
-    InterventionRequestAction,
-    InterventionCompleteAction,
-    InterventionCancelAction,
-    InterventionStatusAction,
-    AutoDetectAction
-)
+
+# Import all routers
+from browser_api.actions.workflow_actions import router as workflow_router
+from browser_api.actions.ai_actions import router as ai_router
+from browser_api.routers.content_router import create_content_router
+from browser_api.routers.navigation_router import create_navigation_router
+from browser_api.routers.interaction_router import create_interaction_router
+from browser_api.routers.files_animation_router import create_files_animation_router
+from browser_api.routers.human_intervention_router import create_human_intervention_router
+from browser_api.routers.state_router import router as state_router
+from browser_api.routers.extended_router import create_extended_router
+# Note: core_router and security_router need additional dependencies, skipping for now
 
 # Global browser automation instance
 browser_automation = BrowserAutomation()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -75,13 +47,51 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"⚠️ Error during shutdown: {e}")
 
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application"""
     app = FastAPI(
         title="Browser Automation API",
-        lifespan=lifespan
+        description="Comprehensive browser automation API with CDP, and human intervention",
+        version="2.0.0-modular",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        lifespan=lifespan,
+        tags_metadata=[
+            {"name": "navigation", "description": "Browser navigation operations"},
+            {"name": "interaction", "description": "Element interaction operations"},
+            {"name": "tab_management", "description": "Tab and window management"},
+            {"name": "content", "description": "Content extraction and generation"},
+            {"name": "scroll", "description": "Page scrolling operations"},
+            {"name": "cookies", "description": "Cookie and storage management"},
+            {"name": "dialog", "description": "Dialog and alert handling"},
+            {"name": "frame", "description": "Frame switching operations"},
+            {"name": "network", "description": "Network condition management"},
+            {"name": "human_intervention", "description": "Human intervention workflows"},
+            {"name": "animation", "description": "Animation and recording features"},
+            {"name": "files", "description": "File upload and management"},
+            {"name": "coordination", "description": "Browser status"},
+            {"name": "workflow", "description": "Advanced workflow automation"},
+            {"name": "ai_enhanced", "description": "AI-powered smart automation"},
+            {"name": "state_management", "description": "Browser state management"},
+            {"name": "security", "description": "Security and permissions"},
+            {"name": "core", "description": "Core browser functionality"},
+        ],
     )
+
+    # Include standalone routers that don't need browser_automation instance
+    app.include_router(workflow_router)
+    app.include_router(ai_router)
+    app.include_router(state_router)
     
+    # Include routers that need browser_automation instance
+    app.include_router(create_content_router(browser_automation))
+    app.include_router(create_navigation_router(browser_automation))
+    app.include_router(create_interaction_router(browser_automation))
+    app.include_router(create_files_animation_router(browser_automation))
+    app.include_router(create_human_intervention_router(browser_automation))
+    app.include_router(create_extended_router(browser_automation))
+
     # Add health check endpoint for Daytona monitoring
     @app.get("/health")
     async def health_check():
@@ -91,19 +101,27 @@ def create_app() -> FastAPI:
             "message": "Browser automation API is healthy",
             "status": "healthy",
             "service": "browser_automation_api",
-            "version": "2.0.0-modular"
+            "version": "2.0.0-modular",
         }
-    
+
     # Add CDP status endpoint
     @app.get("/cdp-status")
     async def cdp_status():
         """Check Chrome DevTools Protocol availability"""
-        import aiohttp
+        try:
+            import aiohttp
+        except ImportError:
+            return {
+                "success": False,
+                "message": "aiohttp not available for CDP check",
+                "error": "Missing dependency"
+            }
+            
         import os
-        
-        cdp_port = os.getenv('CHROME_DEBUGGING_PORT', '9222')
+
+        cdp_port = os.getenv("CHROME_DEBUGGING_PORT", "9221")
         cdp_url = f"http://localhost:{cdp_port}"
-        
+
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.get(f"{cdp_url}/json") as response:
@@ -115,231 +133,73 @@ def create_app() -> FastAPI:
                             "cdp_url": cdp_url,
                             "cdp_port": cdp_port,
                             "pages_count": len(data),
-                            "pages": data[:3]  # Show first 3 pages
+                            "pages": data[:3],  # Show first 3 pages
                         }
         except Exception:
             pass
-            
+
         return {
             "success": False,
             "message": "CDP is not available",
             "cdp_url": cdp_url,
             "cdp_port": cdp_port,
-            "error": "Connection failed"
+            "error": "Connection failed",
         }
-    
-    # Register routes for navigation
-    @app.post("/automation/navigate_to", tags=["browser"])
-    async def navigate_to(action: GoToUrlAction):
-        return await NavigationActions.navigate_to(browser_automation, action)
-    
-    @app.post("/automation/search_google", tags=["browser"])
-    async def search_google(action: SearchGoogleAction):
-        return await NavigationActions.search_google(browser_automation, action)
-    
-    @app.post("/automation/go_back", tags=["browser"])
-    async def go_back(action: NoParamsAction):
-        return await NavigationActions.go_back(browser_automation, action)
-    
-    @app.post("/automation/go_forward", tags=["browser"])
-    async def go_forward(action: NoParamsAction):
-        return await NavigationActions.go_forward(browser_automation, action)
-    
-    @app.post("/automation/refresh", tags=["browser"])
-    async def refresh(action: NoParamsAction):
-        return await NavigationActions.refresh(browser_automation, action)
-    
-    @app.post("/automation/wait", tags=["browser"])
-    async def wait_action(action: WaitAction):
-        return await NavigationActions.wait(browser_automation, action)
-    
-    # Register routes for element interaction
-    @app.post("/automation/click_element", tags=["browser"])
-    async def click_element(action: ClickElementAction):
-        return await InteractionActions.click_element(browser_automation, action)
-    
-    @app.post("/automation/click_coordinates", tags=["browser"])
-    async def click_coordinates(action: ClickCoordinatesAction):
-        return await InteractionActions.click_coordinates(browser_automation, action)
-    
-    @app.post("/automation/input_text", tags=["browser"])
-    async def input_text(action: InputTextAction):
-        return await InteractionActions.input_text(browser_automation, action)
-    
-    @app.post("/automation/send_keys", tags=["browser"])
-    async def send_keys(action: SendKeysAction):
-        return await InteractionActions.send_keys(browser_automation, action)
-    
-    # Register routes for tab management
-    @app.post("/automation/switch_tab", tags=["browser"])
-    async def switch_tab(action: SwitchTabAction):
-        return await TabManagementActions.switch_tab(browser_automation, action)
-    
-    @app.post("/automation/open_tab", tags=["browser"])
-    async def open_tab(action: OpenTabAction):
-        return await TabManagementActions.open_tab(browser_automation, action)
-    
-    @app.post("/automation/open_new_tab", tags=["browser"])
-    async def open_new_tab(action: OpenTabAction):
-        return await TabManagementActions.open_tab(browser_automation, action)
-    
-    @app.post("/automation/close_tab", tags=["browser"])
-    async def close_tab(action: CloseTabAction):
-        return await TabManagementActions.close_tab(browser_automation, action)
-    
-    # Register routes for content actions
-    @app.post("/automation/extract_content", tags=["browser"])
-    async def extract_content(action: ExtractContentAction):
-        return await ContentActions.extract_content(browser_automation, action)
-    
-    @app.post("/automation/save_pdf", tags=["browser"])
-    async def save_pdf(action: PDFOptionsAction):
-        return await ContentActions.save_pdf(browser_automation, action)
-    
-    @app.post("/automation/generate_pdf", tags=["browser"])
-    async def generate_pdf(action: PDFOptionsAction):
-        return await ContentActions.generate_pdf(browser_automation, action)
-    
-    @app.post("/automation/get_page_content", tags=["browser"])
-    async def get_page_content(action: ExtractContentAction):
-        return await ContentActions.extract_content(browser_automation, action)
-    
-    @app.post("/automation/take_screenshot", tags=["browser"])
-    async def take_screenshot(action: NoParamsAction):
-        return await ContentActions.take_screenshot(browser_automation, action)
-    
-    @app.post("/automation/get_page_pdf", tags=["browser"])
-    async def get_page_pdf(action: PDFOptionsAction):
-        return await ContentActions.generate_pdf(browser_automation, action)
-    
-    # Register routes for scroll actions
-    @app.post("/automation/scroll_down", tags=["browser"])
-    async def scroll_down(action: ScrollAction):
-        return await ScrollActions.scroll_down(browser_automation, action)
-    
-    @app.post("/automation/scroll_up", tags=["browser"])
-    async def scroll_up(action: ScrollAction):
-        return await ScrollActions.scroll_up(browser_automation, action)
-    
-    @app.post("/automation/scroll_to_text", tags=["browser"])
-    async def scroll_to_text(action: ScrollToTextAction):
-        return await ScrollActions.scroll_to_text(browser_automation, action)
-    
-    @app.post("/automation/scroll_to_top", tags=["browser"])
-    async def scroll_to_top(action: NoParamsAction):
-        return await ScrollActions.scroll_to_top(browser_automation, action)
-    
-    @app.post("/automation/scroll_to_bottom", tags=["browser"])
-    async def scroll_to_bottom(action: NoParamsAction):
-        return await ScrollActions.scroll_to_bottom(browser_automation, action)
-    
-    # Register routes for cookie and storage management
-    @app.post("/automation/get_cookies", tags=["browser"])
-    async def get_cookies(action: NoParamsAction):
-        return await CookieStorageActions.get_cookies(browser_automation, action)
-    
-    @app.post("/automation/set_cookie", tags=["browser"])
-    async def set_cookie(action: SetCookieAction):
-        return await CookieStorageActions.set_cookie(browser_automation, action)
-    
-    @app.post("/automation/clear_cookies", tags=["browser"])
-    async def clear_cookies(action: NoParamsAction):
-        return await CookieStorageActions.clear_cookies(browser_automation, action)
-    
-    @app.post("/automation/clear_local_storage", tags=["browser"])
-    async def clear_local_storage(action: NoParamsAction):
-        return await CookieStorageActions.clear_local_storage(browser_automation, action)
-    
-    # Register routes for dialog handling
-    @app.post("/automation/accept_dialog", tags=["browser"])
-    async def accept_dialog(action: NoParamsAction):
-        return await DialogActions.accept_dialog(browser_automation, action)
-    
-    @app.post("/automation/dismiss_dialog", tags=["browser"])
-    async def dismiss_dialog(action: NoParamsAction):
-        return await DialogActions.dismiss_dialog(browser_automation, action)
-    
-    # Register routes for frame handling
-    @app.post("/automation/switch_to_frame", tags=["browser"])
-    async def switch_to_frame(action: SwitchToFrameAction):
-        return await FrameActions.switch_to_frame(browser_automation, action)
-    
-    @app.post("/automation/switch_to_main_frame", tags=["browser"])
-    async def switch_to_main_frame(action: NoParamsAction):
-        return await FrameActions.switch_to_main_frame(browser_automation, action)
-    
-    # Register routes for network conditions
-    @app.post("/automation/set_network_conditions", tags=["browser"])
-    async def set_network_conditions(action: SetNetworkConditionsAction):
-        return await NetworkActions.set_network_conditions(browser_automation, action)
-    
-    # Register routes for drag and drop
-    @app.post("/automation/drag_drop", tags=["browser"])
-    async def drag_drop(action: DragDropAction):
-        return await DragDropActions.drag_drop(browser_automation, action)
-    
-    @app.post("/automation/drag_and_drop", tags=["browser"])
-    async def drag_and_drop(action: DragDropAction):
-        return await DragDropActions.drag_drop(browser_automation, action)
-    
-    # Additional placeholder routes for future implementation
-    @app.post("/automation/get_dropdown_options", tags=["browser"])
-    async def get_dropdown_options(action: GetDropdownOptionsAction):
-        return await ContentActions.extract_content(browser_automation, action)
-    
-    @app.post("/automation/select_dropdown_option", tags=["browser"])
-    async def select_dropdown_option(action: SelectDropdownOptionAction):
-        return await InteractionActions.click_element(browser_automation, action)
-    
-    # Register routes for human intervention
-    @app.post("/automation/request_intervention", tags=["human_intervention"])
-    async def request_intervention(action: InterventionRequestAction):
-        return await HumanInterventionActions.request_intervention(browser_automation, action)
-    
-    @app.post("/automation/complete_intervention", tags=["human_intervention"])
-    async def complete_intervention(action: InterventionCompleteAction):
-        return await HumanInterventionActions.complete_intervention(browser_automation, action)
-    
-    @app.post("/automation/cancel_intervention", tags=["human_intervention"])
-    async def cancel_intervention(action: InterventionCancelAction):
-        return await HumanInterventionActions.cancel_intervention(browser_automation, action)
-    
-    @app.post("/automation/intervention_status", tags=["human_intervention"])
-    async def intervention_status(action: InterventionStatusAction):
-        return await HumanInterventionActions.get_intervention_status(browser_automation, action)
-    
-    @app.post("/automation/auto_detect_intervention", tags=["human_intervention"])
-    async def auto_detect_intervention(action: AutoDetectAction):
-        return await HumanInterventionActions.auto_detect_intervention_needed(browser_automation, action)
-    
+
+    # =================== COORDINATION ROUTES ===================
+    @app.get("/coordination/status", tags=["coordination"])
+    async def get_coordination_status():
+        """Get simple browser status"""
+        try:
+            from browser_api.actions.human_intervention import HumanIntervention
+            active_interventions = len(HumanIntervention._active_interventions)
+        except ImportError:
+            active_interventions = 0
+
+        return {
+            "browser_available": active_interventions == 0,
+            "active_interventions": active_interventions,
+            "status": ("available" if active_interventions == 0 else "intervention_active"),
+        }
+
+    @app.post("/browser/restart")
+    async def restart_browser():
+        await browser_automation.shutdown()
+        await browser_automation.startup()
+        return {"success": True, "message": "Browser restarted successfully"}
+
     return app
+
 
 app = create_app()
 
 # Allow access to the browser automation instance for testing
 automation_service = BrowserAutomation()
 
+
 # Initialize the automation service on first import
 async def initialize_automation():
     """Initialize the automation service"""
     await automation_service.startup()
+
 
 # Cleanup the automation service
 async def cleanup_automation():
     """Clean up the automation service"""
     await automation_service.shutdown()
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     import uvicorn
     import sys
     import os
-    
+
     try:
         # Check command line arguments for test mode
         test_mode_1 = "--test" in sys.argv or "--test1" in sys.argv
         test_mode_2 = "--test2" in sys.argv
         test_all = "--all" in sys.argv
-        
+
         if test_mode_1 or test_mode_2 or test_all:
             print("Test modes are disabled in production container")
         else:
@@ -349,13 +209,13 @@ if __name__ == '__main__':
             print(f"📚 API docs will be available at: http://{host}:{port}/docs")
             print(f"🏥 Health check available at: http://{host}:{port}/health")
             print("=" * 60)
-            
+
             # Create the app instance
             app = create_app()
-            
+
             # Run the server
             uvicorn.run(app, host=host, port=port, log_level="info")
-            
+
     except Exception as e:
         print(f"❌ Failed to start server: {e}")
         import traceback

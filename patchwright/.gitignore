@@ -60,6 +60,7 @@ backup_*
 *_backup
 old_*
 *_old
+backup*
 
 # Log files
 *.log
@@ -72,3 +73,4 @@ temp/
 # Build artifacts
 dist/
 build/
+.venv/
